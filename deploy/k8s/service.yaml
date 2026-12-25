@@ -1,0 +1,60 @@
+# The MX itself. Senders reach this; everything else in the cluster does not.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mxhop
+  labels:
+    app.kubernetes.io/name: mxhop
+spec:
+  type: LoadBalancer
+  # Preserve the sender's address. The default (Cluster) SNATs through
+  # whichever node the packet landed on, so every connection would appear to
+  # come from a node address: wrong Received headers, useless logs, and SPF
+  # evaluated against the wrong host. This is the Kubernetes equivalent of
+  # the Swarm stack's `mode: host` and it is not optional for a mail server.
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: mxhop
+  ports:
+    - name: smtp
+      port: 25
+      targetPort: smtp
+      protocol: TCP
+---
+# Stable per-pod DNS for the StatefulSet. Not reachable from outside.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mxhop-headless
+  labels:
+    app.kubernetes.io/name: mxhop
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: mxhop
+  ports:
+    - name: smtp
+      port: 2525
+      targetPort: smtp
+---
+# Metrics and health, cluster-internal only. Kept off the public Service so
+# that publishing port 25 never publishes /metrics with it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mxhop-observe
+  labels:
+    app.kubernetes.io/name: mxhop
+spec:
+  # Deliberately not annotated for scraping. Each replica keeps its own
+  # counters and its own queue, so a scrape through a ClusterIP would land on
+  # a random pod and report one replica's numbers as if they were the whole
+  # deployment. The scrape annotations live on the pod template instead; this
+  # Service is for ad-hoc checks and port-forwards.
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mxhop
+  ports:
+    - name: observe
+      port: 9090
+      targetPort: observe

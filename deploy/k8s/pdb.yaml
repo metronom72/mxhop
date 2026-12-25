@@ -1,0 +1,14 @@
+# Port 25 has no retry story of its own beyond the sender's: a sender that
+# finds nothing listening defers and comes back, but it may be hours. Keep at
+# least one replica up through drains and upgrades.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mxhop
+  labels:
+    app.kubernetes.io/name: mxhop
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mxhop

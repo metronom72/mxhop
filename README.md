@@ -16,11 +16,18 @@ a good one.
 
 ## Status
 
-**Every feature below is written and tested. None of it has yet carried a
-real stranger's mail.** That is the honest line: the test suite covers each
-piece end to end, including against the built container image, but this
-project has not been an MX for a live domain. If you point a record at it,
-you are the first.
+**Every feature below is written and tested, and mxhop is the MX for a live
+domain.** One commercial deployment runs it as a horizontally scaled service
+on Kubernetes, where it accepts and routes a company's inbound mail —
+supplier correspondence, internal and management traffic. Ordinary volume is
+unremarkable; a handful of times a month a burst drives it to tens of
+thousands of messages a second, which is the load the deployment is sized
+for. That operator is not named here.
+
+The test suite still covers each piece end to end, including against the
+built container image, and the table below is what it proves rather than
+what production has shown. One deployment is one data point: if you point a
+record at it, read the unwritten rows first.
 
 | | what the tests prove |
 |---|---|
