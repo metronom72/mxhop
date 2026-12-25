@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mxhop
+  labels:
+    app.kubernetes.io/name: mxhop
+data:
+  # Start from mxhop.example.toml at the repository root. Two values differ
+  # from that example and both matter in a cluster:
+  #
+  #   listen          2525, not 25. The container runs as uid 10001 and has
+  #                   no CAP_NET_BIND_SERVICE; the Service publishes 25.
+  #   observe.listen  0.0.0.0, not 127.0.0.1. The kubelet probes the pod
+  #                   from outside its network namespace, so a loopback
+  #                   listener answers nothing and every probe fails.
+  mxhop.toml: |
+    hostname = "mx.example.com"
+
+    listen = "0.0.0.0:2525"
+
+    spool_dir = "/var/lib/mxhop/spool"
+
+    max_message_bytes = 26214400
+
+    [outbound]
+    ipv6 = false
+
+    [domains."example.com".aliases]
+    hi = "me@gmail.com"
+    team = ["me@gmail.com", "colleague@fastmail.com"]
+    "*" = "catchall@gmail.com"
+    noreply = { reject = "550 5.1.1 this address does not accept mail" }
+
+    [observe]
+    listen = "0.0.0.0:9090"
+
+    # STARTTLS. Create the secret first:
+    #   kubectl create secret tls mxhop-tls --cert=mx.crt --key=mx.key
+    # The volume is already mounted (optional), so only these two lines are
+    # needed. Both paths must be absolute: they are reread on SIGHUP.
+    #
+    # [tls]
+    # certificate = "/etc/mxhop/tls/tls.crt"
+    # key = "/etc/mxhop/tls/tls.key"
+
+    # SRS. Create the secret first:
+    #   openssl rand -base64 32 \
+    #     | kubectl create secret generic mxhop-srs --from-file=secret=/dev/stdin
+    #
+    # [srs]
+    # domain = "srs.example.com"
+    # secret_file = "/etc/mxhop/srs/secret"

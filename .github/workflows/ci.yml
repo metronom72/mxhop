@@ -46,3 +46,17 @@ jobs:
         run: ./deploy/image-test.sh
         env:
           IMAGE: mxhop:test
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image
+        run: docker build -t mxhop:test .
+      - uses: helm/kind-action@v1
+        with:
+          install_only: true
+      - name: End to end against deploy/k8s
+        run: ./deploy/k8s-test.sh
+        env:
+          IMAGE: mxhop:test

@@ -1,0 +1,148 @@
+# A StatefulSet, not a Deployment, and the reason is the spool.
+#
+# The queue holds mail that a sender has already been told was accepted and
+# that a destination has not taken yet. That is durable state, and it is
+# per-pod: each replica owns its own queue directory. A Deployment with an
+# emptyDir would lose accepted mail every time a pod moved, which is the one
+# thing a mail server may never do.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mxhop
+  labels:
+    app.kubernetes.io/name: mxhop
+spec:
+  serviceName: mxhop-headless
+  replicas: 2
+  # The pods are independent: no leader, no ordering, nothing to join. Rolling
+  # them one at a time only slows a deploy down.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mxhop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mxhop
+      annotations:
+        # Scrape per pod, never through a Service: counters and queue depth
+        # are per-replica state.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
+        # Nothing rereads mxhop.toml while the process runs — SIGHUP reloads
+        # the certificate only. Without this, editing the ConfigMap changes
+        # the mounted file and changes no behaviour, which is a bad surprise
+        # at 3am. Keep it in step with configmap.yaml:
+        #   kubectl create cm mxhop --from-file=... --dry-run=client -o yaml \
+        #     | sha256sum
+        checksum/config: "replace-me-on-every-config-change"
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # The PVC is mounted for uid 10001 by this, not by a chown in an
+        # init container.
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+
+      # The ExecStartPre=mxhop check of the systemd unit. A bad config fails
+      # the pod rather than producing a mail server that answers on 25 and
+      # refuses every recipient.
+      initContainers:
+        - name: check
+          image: ghcr.io/metronom72/mxhop:0.3.2
+          args: ["check", "--config", "/etc/mxhop/mxhop.toml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/mxhop
+              readOnly: true
+            - name: tls
+              mountPath: /etc/mxhop/tls
+              readOnly: true
+            - name: srs
+              mountPath: /etc/mxhop/srs
+              readOnly: true
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+
+      containers:
+        - name: mxhop
+          image: ghcr.io/metronom72/mxhop:0.3.2
+          args: ["run", "--config", "/etc/mxhop/mxhop.toml"]
+          ports:
+            - name: smtp
+              containerPort: 2525
+              protocol: TCP
+            - name: observe
+              containerPort: 9090
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # Slow start is fine, a wedged process is not. The startup probe
+          # gives it 30s before liveness begins to count.
+          startupProbe:
+            httpGet: {path: /healthz, port: observe}
+            periodSeconds: 3
+            failureThreshold: 10
+          readinessProbe:
+            httpGet: {path: /healthz, port: observe}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: observe}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/mxhop
+              readOnly: true
+            - name: tls
+              mountPath: /etc/mxhop/tls
+              readOnly: true
+            - name: srs
+              mountPath: /etc/mxhop/srs
+              readOnly: true
+            - name: spool
+              mountPath: /var/lib/mxhop/spool
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {memory: 256Mi}
+
+      volumes:
+        - name: config
+          configMap:
+            name: mxhop
+        # Both are optional so the base applies cleanly before either secret
+        # exists. The config references them only once uncommented.
+        - name: tls
+          secret:
+            secretName: mxhop-tls
+            optional: true
+        - name: srs
+          secret:
+            secretName: mxhop-srs
+            optional: true
+            defaultMode: 0400
+
+  volumeClaimTemplates:
+    - metadata:
+        name: spool
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

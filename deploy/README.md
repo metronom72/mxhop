@@ -160,9 +160,10 @@ docker service update --force mxhop_mxhop
 
 ## What is not here
 
-No systemd unit, and no `docker-compose.yml` for a non-Swarm host. Both are
-straightforward from the stack file; neither has been tried, so neither is
-shipped as if it had.
+No `docker-compose.yml` for a non-Swarm host beyond `compose.yml` itself.
+Kubernetes manifests are in `k8s/` and were applied to a real cluster before
+being committed; what that run proved, and the two things it could not show,
+are listed in their own README.
 
 ## The files here
 
@@ -173,6 +174,8 @@ shipped as if it had.
 | `compose.yml` | one node, read-only root, all capabilities dropped |
 | `mxhop.stack.yml` | Swarm, with the port published in `host` mode |
 | `image-test.sh` | the end-to-end test CI runs against the built image |
+| `k8s/` | Kubernetes: StatefulSet with a PVC per replica, LoadBalancer on 25, `mxhop check` as an init container. See [k8s/README.md](k8s/README.md) |
+| `k8s-test.sh` | the end-to-end test CI runs against `k8s/` on a throwaway kind cluster |
 
 `image-test.sh` runs locally too:
 
